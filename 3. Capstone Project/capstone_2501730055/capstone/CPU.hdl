@@ -1,0 +1,61 @@
+// CPU.hdl - Hack Central Processing Unit
+// Nand to Tetris - Capstone Project
+
+CHIP CPU {
+    IN  inM[16],         // M value input (M = contents of RAM[A])
+        instruction[16], // Instruction for execution
+        reset;           // Signals whether to re-start the current
+                         // program (reset==1) or continue executing
+                         // the current program (reset==0).
+
+    OUT outM[16],        // M value output
+        writeM,          // Write to M?
+        addressM[15],    // Address in data memory (of M)
+        pc[15];          // Address of next instruction
+
+    PARTS:
+    // Decode instruction type: instruction[15] == 0 -> A-instruction, 1 -> C-instruction
+    Not(in=instruction[15], out=isAInst);
+
+    // A-register input: instruction for A-inst, ALU output for C-inst
+    Mux16(a=instruction, b=aluOut, sel=instruction[15], out=inA);
+
+    // Load A-register if A-instruction OR (C-instruction and d1 == 1)
+    Or(a=isAInst, b=instruction[5], out=loadA);
+    ARegister(in=inA, load=loadA, out=outA, out[0..14]=addressM);
+
+    // Select ALU Y-input: A-register (a==0) or M (a==1)
+    And(a=instruction[15], b=instruction[12], out=selM);
+    Mux16(a=outA, b=inM, sel=selM, out=aluY);
+
+    // Load D-register if C-instruction and d2 == 1
+    And(a=instruction[15], b=instruction[4], out=loadD);
+    DRegister(in=aluOut, load=loadD, out=aluX);
+
+    // ALU execution
+    ALU(x=aluX, y=aluY,
+        zx=instruction[11], nx=instruction[10],
+        zy=instruction[9],  ny=instruction[8],
+        f=instruction[7],   no=instruction[6],
+        out=aluOut, out=outM, zr=zr, ng=ng);
+
+    // Write to Memory if C-instruction and d3 == 1
+    And(a=instruction[15], b=instruction[3], out=writeM);
+
+    // Jump condition evaluation (j1=instruction[2], j2=instruction[1], j3=instruction[0])
+    Or(a=zr, b=ng, out=zrOrNg);
+    Not(in=zrOrNg, out=pos);
+
+    And(a=instruction[2], b=ng, out=jlt);
+    And(a=instruction[1], b=zr, out=jeq);
+    And(a=instruction[0], b=pos, out=jgt);
+
+    Or(a=jlt, b=jeq, out=jle);
+    Or(a=jle, b=jgt, out=jumpCond);
+
+    // Only jump on C-instructions
+    And(a=instruction[15], b=jumpCond, out=loadPC);
+    Not(in=loadPC, out=incPC);
+
+    PC(in=outA, load=loadPC, inc=incPC, reset=reset, out[0..14]=pc);
+}
